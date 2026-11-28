@@ -1,0 +1,55 @@
+# ---------------------------------------------------------------
+# Dataset (Sri Lankan / Peradeniya oral cavity dataset)
+# Every team member holds their own copy. Never commit these:
+# Images.zip alone is 5.9 GB and GitHub rejects files over 100 MB.
+# ---------------------------------------------------------------
+Images.zip
+Images/
+Annotation*.json
+Imagewise_Data*.csv
+Patientwise_Data.csv
+Oral_Cancer_Annotation_Course_Projects.docx.pdf
+
+# ---------------------------------------------------------------
+# Model checkpoints (SAM ViT-H is ~2.4 GB, MedSAM ~375 MB)
+# Download these from their official sources instead.
+# ---------------------------------------------------------------
+*.pth
+*.pt
+*.safetensors
+checkpoints/
+weights/
+
+# ---------------------------------------------------------------
+# Generated artifacts - all reproducible from the scripts
+# ---------------------------------------------------------------
+masks/
+embeddings/
+cache/
+predictions/
+outputs/
+results/
+*.npy
+*.npz
+*.pkl
+
+# ---------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+
+# ---------------------------------------------------------------
+# Environment and editors
+# ---------------------------------------------------------------
+.env
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
