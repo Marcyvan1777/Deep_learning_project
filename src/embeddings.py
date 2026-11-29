@@ -272,7 +272,14 @@ def lesion_image_stems(ann_path=PROJECT / "Annotation(2).json"):
 
 
 def build(model_key, stems=None, limit=None, overwrite=False):
-    from PIL import Image, ImageOps
+    from PIL import Image, ImageFile, ImageOps
+
+    # N-260-01.jpg is truncated: its last 30 bytes are missing, so PIL
+    # refuses to decode it. 30 bytes is the tail of the bottom pixel row;
+    # PIL pads it with grey. 1 image of 3000, and the damage is nowhere
+    # near any lesion, so pad rather than drop it - dropping an image
+    # would need the whole group to agree. Record it in the report.
+    ImageFile.LOAD_TRUNCATED_IMAGES = True
 
     model_id = MODEL_IDS[model_key]
     predictor = CachedPredictor(model_id)
@@ -318,7 +325,14 @@ def _check():
     import io as _io
     import zipfile as _zip
 
-    from PIL import Image, ImageOps
+    from PIL import Image, ImageFile, ImageOps
+
+    # N-260-01.jpg is truncated: its last 30 bytes are missing, so PIL
+    # refuses to decode it. 30 bytes is the tail of the bottom pixel row;
+    # PIL pads it with grey. 1 image of 3000, and the damage is nowhere
+    # near any lesion, so pad rather than drop it - dropping an image
+    # would need the whole group to agree. Record it in the report.
+    ImageFile.LOAD_TRUNCATED_IMAGES = True
 
     with open(PROJECT / "Annotation(2).json", encoding="utf-8") as f:
         data = json.load(f)
