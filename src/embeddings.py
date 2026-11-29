@@ -112,6 +112,23 @@ def rescale_boxes(boxes_xywh, height, width, target=TARGET):
     return np.asarray(out, dtype=np.float32)
 
 
+def rescale_points(points_xy, height, width, target=TARGET):
+    """
+    Map click coordinates from original pixels into the resized frame.
+
+    Same transform as `rescale_boxes`, applied to single points instead of
+    corner pairs. Clicks are chosen on a full-resolution mask, so they
+    arrive in original pixels and have to be moved into the model's frame
+    exactly like a box corner would be.
+
+    `points_xy` is a list of (x, y). Returns an array of shape (n, 2).
+    """
+    new_h, new_w = preprocess_shape(height, width, target)
+    sx, sy = new_w / width, new_h / height
+    return np.asarray([[x * sx, y * sy] for x, y in points_xy],
+                      dtype=np.float32)
+
+
 # --------------------------------------------------------------------------
 class CachedPredictor:
     """
@@ -205,8 +222,10 @@ class CachedPredictor:
         return emb, (height, width)
 
     # -- prompting ---------------------------------------------------------
-    def predict(self, stem, boxes_xywh, multimask_output=False,
-                return_masks=True, mask_size="original"):
+    def predict(self, stem, boxes_xywh=None, points_xy=None, labels=None,
+                input_mask=None, multimask_output=False,
+                return_masks=True, mask_size="original",
+                return_logits=False):
         """
         Run the decoder on one or more boxes for an already-cached image.
 
@@ -223,38 +242,89 @@ class CachedPredictor:
                         Valid only if ground truth is compared at the same
                         scale - agree this with Student 1 before using it.
 
-        Returns (masks, scores):
-            masks   list of bool arrays, one per box, or None if
-                    return_masks is False
-            scores  the model's own predicted IoU for each box, which is a
-                    confidence signal Student 3 will want
-        """
-        emb, (height, width) = self.load(stem)
-        boxes = rescale_boxes(boxes_xywh, height, width)
+        Click prompts
+        -------------
+        `points_xy` is one group of clicks, [(x, y), ...] in original image
+        pixels, with `labels` giving 1 for "this is lesion" and 0 for "this
+        is not". All the clicks so far are passed on every call: SAM is not
+        stateful, so the prompt is the whole accumulated list, not just the
+        newest click.
 
-        # transformers wants [batch][n_boxes][4]
-        input_boxes = torch.from_numpy(boxes).unsqueeze(0).to(self.device)
+        `input_mask` takes the previous step's raw 256x256 logits back as a
+        prompt, which is how SAM is meant to be used interactively - it
+        tells the model what it said last time instead of making it start
+        over from the clicks alone. Pass `return_logits=True` to get them.
+
+        Boxes and clicks can be combined, but then only one box is allowed,
+        because one group of clicks cannot be shared across several boxes.
+
+        Returns (masks, scores), or (masks, scores, logits) when
+        `return_logits` is set:
+            masks   list of bool arrays, one per prompt, or None if
+                    return_masks is False
+            scores  the model's own predicted IoU for each prompt, which is
+                    a confidence signal Student 3 will want
+            logits  raw (n_prompts, 256, 256) float array, to feed back in
+        """
+        if boxes_xywh is None and points_xy is None:
+            raise ValueError("give boxes_xywh, points_xy, or both")
+        if boxes_xywh is not None and points_xy is not None                 and len(boxes_xywh) != 1:
+            raise ValueError("clicks can accompany only a single box, got %d"
+                             % len(boxes_xywh))
+
+        emb, (height, width) = self.load(stem)
+        kwargs = {}
+
+        if boxes_xywh is not None:
+            boxes = rescale_boxes(boxes_xywh, height, width)
+            # transformers wants [batch][n_boxes][4]
+            kwargs["input_boxes"] = (torch.from_numpy(boxes)
+                                     .unsqueeze(0).to(self.device))
+
+        if points_xy is not None:
+            if labels is None:
+                raise ValueError("points_xy needs labels (1 = lesion, "
+                                 "0 = not lesion)")
+            if len(labels) != len(points_xy):
+                raise ValueError("got %d points but %d labels"
+                                 % (len(points_xy), len(labels)))
+            pts = rescale_points(points_xy, height, width)
+            # transformers wants [batch][n_groups][n_points][2]
+            kwargs["input_points"] = (torch.from_numpy(pts)
+                                      .reshape(1, 1, -1, 2).to(self.device))
+            kwargs["input_labels"] = torch.tensor(
+                labels, dtype=torch.int32).reshape(1, 1, -1).to(self.device)
+
+        if input_mask is not None:
+            # [batch][n_prompts][256][256]
+            m = torch.as_tensor(input_mask, dtype=torch.float32)
+            kwargs["input_masks"] = m.reshape(1, -1, 256, 256).to(self.device)
 
         with torch.no_grad():
-            out = self.model(input_boxes=input_boxes,
-                             image_embeddings=emb,
-                             multimask_output=multimask_output)
+            out = self.model(image_embeddings=emb,
+                             multimask_output=multimask_output, **kwargs)
 
+        # Dimension 1 is the number of prompts: one per box, or one for a
+        # single group of clicks. Read it off rather than assuming.
+        n_prompts = out.pred_masks.shape[1]
         scores = out.iou_scores[0, :, 0].cpu().numpy()
+        logits = out.pred_masks[0, :, 0].cpu().numpy() if return_logits else None
 
         masks = None
         if return_masks and mask_size == "model":
             raw = out.pred_masks[0, :, 0].cpu().numpy()
-            masks = [raw[i] > 0.0 for i in range(len(boxes_xywh))]
+            masks = [raw[i] > 0.0 for i in range(n_prompts)]
         elif return_masks:
             original = torch.tensor([[height, width]])
             reshaped = torch.tensor([list(preprocess_shape(height, width))])
             processed = self.processor.image_processor.post_process_masks(
                 out.pred_masks.cpu(), original, reshaped)
-            # processed[0] has shape (n_boxes, n_masks, H, W)
+            # processed[0] has shape (n_prompts, n_masks, H, W)
             masks = [processed[0][i, 0].numpy().astype(bool)
-                     for i in range(len(boxes_xywh))]
+                     for i in range(n_prompts)]
 
+        if return_logits:
+            return masks, scores, logits
         return masks, scores
 
 
