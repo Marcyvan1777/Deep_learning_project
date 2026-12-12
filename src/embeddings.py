@@ -91,6 +91,31 @@ MODEL_IDS = {
 
 TARGET = 1024  # SAM resizes the longest side to this
 
+# Normalisation each checkpoint was trained with.
+#
+# The GEOMETRY is the same for all of them - longest side to 1024, aspect
+# ratio kept, zero-padded bottom and right to a square - so every geometry
+# helper in this file stays valid whichever entry applies. Only this step
+# differs, and it is not cosmetic: feeding the published MedSAM ImageNet
+# statistics instead of its own min-max scaling costs 0.044 Dice
+# (95% CI 0.019 to 0.070, n = 60, measured by scripts/norm_check.py).
+#
+# MedSAM's own inference code squashes to 1024x1024 rather than
+# letterboxing, but the same measurement found the geometry made no
+# difference (+0.008, CI -0.006 to +0.021), so the letterbox is kept and
+# the rest of the pipeline is left alone.
+NORMALISATION = {
+    "facebook/sam-vit-base": "imagenet",
+    "flaviagiammarino/medsam-vit-base": "minmax",
+    # MedSAM v1 carries SAM's own image encoder, so it wants SAM's
+    # statistics even though it is nominally a MedSAM.
+    "wanglab/medsam-vit-base": "imagenet",
+}
+
+# SAM's preprocessor_config.json values, scaled from the 0-1 form it stores.
+IMAGENET_MEAN = np.array([123.675, 116.28, 103.53], dtype=np.float32)
+IMAGENET_STD = np.array([58.395, 57.12, 57.375], dtype=np.float32)
+
 
 # --------------------------------------------------------------------------
 # Geometry: reproduces SAM's resize without touching the image
@@ -153,6 +178,15 @@ class CachedPredictor:
     def __init__(self, model_id, device=None, cache_root=CACHE_ROOT,
                  store_dtype=np.float32):
         self.model_id = model_id
+        if model_id not in NORMALISATION:
+            # Defaulting silently is how a checkpoint ends up encoded with
+            # the wrong statistics, which is worth 0.044 Dice and is
+            # invisible in the output.
+            raise KeyError(
+                "%s has no entry in NORMALISATION. Add one: 'imagenet' for a "
+                "SAM-derived image encoder, 'minmax' for a MedSAM-derived "
+                "one." % model_id)
+        self.normalisation = NORMALISATION[model_id]
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.store_dtype = store_dtype
         # One sub-folder per model, named from the model id.
@@ -182,6 +216,41 @@ class CachedPredictor:
             self._processor = SamProcessor.from_pretrained(self.model_id)
         return self._processor
 
+    # -- preprocessing -----------------------------------------------------
+    def pixel_values(self, image):
+        """
+        The (1, 3, 1024, 1024) tensor to feed the image encoder.
+
+        The ImageNet path goes through SamProcessor, which is the reference
+        implementation and the one the existing SAM cache was built with.
+        The min-max path is built here because SamProcessor cannot express
+        it: its rescale-then-normalise steps are fixed, and min-max depends
+        on the individual image's own range.
+
+        The two paths differ only in the normalisation. Both resize the
+        longest side to 1024 bilinearly and zero-pad bottom and right, and
+        `scripts/norm_check.py --verify` checks the hand-built version
+        against SamProcessor to 0.00000 max absolute difference.
+        """
+        if self.normalisation == "imagenet":
+            return self.processor(image, return_tensors="pt")["pixel_values"]
+
+        from PIL import Image
+
+        width, height = image.size
+        new_h, new_w = preprocess_shape(height, width)
+        arr = np.asarray(image.resize((new_w, new_h), Image.BILINEAR),
+                         dtype=np.float32)
+        lo, hi = arr.min(), arr.max()
+        arr = (arr - lo) / max(hi - lo, 1e-8)
+        # Padded after normalising, so the padding is 0 in normalised units.
+        # That is also the darkest value min-max can produce, which is what
+        # MedSAM's own inference code pads with.
+        if (new_h, new_w) != (TARGET, TARGET):
+            arr = np.pad(arr, ((0, TARGET - new_h), (0, TARGET - new_w),
+                               (0, 0)))
+        return torch.from_numpy(arr).permute(2, 0, 1).unsqueeze(0)
+
     # -- cache -------------------------------------------------------------
     def path_for(self, stem):
         return self.cache_dir / (stem + ".npz")
@@ -202,14 +271,17 @@ class CachedPredictor:
             return path
 
         width, height = image.size
-        inputs = self.processor(image, return_tensors="pt").to(self.device)
+        pixel_values = self.pixel_values(image).to(self.device)
         with torch.no_grad():
-            emb = self.model.get_image_embeddings(inputs["pixel_values"])
+            emb = self.model.get_image_embeddings(pixel_values)
 
         np.savez(
             path,
             embedding=emb.cpu().numpy().astype(self.store_dtype),
             size=np.array([height, width], dtype=np.int32),
+            # Recorded so a cache built under the wrong statistics is
+            # detectable instead of quietly producing worse masks.
+            norm=np.array(self.normalisation),
         )
         return path
 
@@ -228,6 +300,15 @@ class CachedPredictor:
         with np.load(path) as data:
             emb = torch.from_numpy(data["embedding"].astype(np.float32))
             height, width = (int(v) for v in data["size"])
+            # Absent in files written before normalisation was selectable;
+            # everything back then was ImageNet, so absence is agreement.
+            stored = str(data["norm"]) if "norm" in data.files else "imagenet"
+        if stored != self.normalisation:
+            raise ValueError(
+                "%s was cached with %s normalisation but this predictor "
+                "wants %s. Rebuild the cache: python src/embeddings.py "
+                "--model <key> --overwrite" % (stem, stored,
+                                               self.normalisation))
 
         emb = emb.to(self.device)
         self._held = (stem, emb, (height, width))
@@ -423,7 +504,7 @@ def build(model_key, stems=None, limit=None, overwrite=False):
 
 
 # --------------------------------------------------------------------------
-def _check():
+def _check(model_key="sam"):
     """Confirm a cached prediction matches the uncached one, end to end."""
     import io as _io
     import zipfile as _zip
@@ -447,7 +528,7 @@ def _check():
         raw = zf.read("Images/" + stem + ".jpg")
     image = ImageOps.exif_transpose(Image.open(_io.BytesIO(raw))).convert("RGB")
 
-    p = CachedPredictor(MODEL_IDS["sam"])
+    p = CachedPredictor(MODEL_IDS[model_key])
 
     # Warm up first: load the weights and let CUDA initialise. Without
     # this the "uncached" timing below is dominated by one-off start-up
@@ -455,7 +536,7 @@ def _check():
     warm = p.processor(image, input_boxes=[[[0, 0, 50, 50]]],
                        return_tensors="pt").to(p.device)
     with torch.no_grad():
-        we = p.model.get_image_embeddings(warm["pixel_values"])
+        we = p.model.get_image_embeddings(p.pixel_values(image).to(p.device))
         p.model(input_boxes=warm["input_boxes"], image_embeddings=we,
                 multimask_output=False)
     if p.device == "cuda":
@@ -464,10 +545,14 @@ def _check():
     # --- reference: the ordinary, uncached route ---
     x, y, w, h = ann["bbox"]
     t0 = time.perf_counter()
+    # The processor still supplies the box scaling and the two sizes, which
+    # are geometry and identical for every checkpoint. Only the pixels come
+    # from the model's own normalisation, so that this compares the CACHE
+    # against an uncached run rather than one pipeline against another.
     inputs = p.processor(image, input_boxes=[[[x, y, x + w, y + h]]],
                          return_tensors="pt").to(p.device)
     with torch.no_grad():
-        emb = p.model.get_image_embeddings(inputs["pixel_values"])
+        emb = p.model.get_image_embeddings(p.pixel_values(image).to(p.device))
         out = p.model(input_boxes=inputs["input_boxes"],
                       image_embeddings=emb, multimask_output=False)
     ref = p.processor.image_processor.post_process_masks(
@@ -517,7 +602,7 @@ def main():
     args = ap.parse_args()
 
     if args.check:
-        sys.exit(0 if _check() else 1)
+        sys.exit(0 if _check(args.model) else 1)
     build(args.model, limit=args.limit, overwrite=args.overwrite)
 
 
