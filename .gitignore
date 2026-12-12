@@ -7,8 +7,8 @@ Images.zip
 Images/
 Annotation*.json
 Imagewise_Data*.csv
-Patientwise_Data.csv
-Oral_Cancer_Annotation_Course_Projects.docx.pdf
+Patientwise_Data*.csv
+Oral_Cancer_Annotation_Course_Projects*.pdf
 
 # ---------------------------------------------------------------
 # Model checkpoints (SAM ViT-H is ~2.4 GB, MedSAM ~375 MB)
@@ -23,6 +23,7 @@ weights/
 # ---------------------------------------------------------------
 # Generated artifacts - all reproducible from the scripts
 # ---------------------------------------------------------------
+data/            # Student 1's processed images, masks and CSVs
 masks/
 embeddings/
 cache/
@@ -53,3 +54,6 @@ env/
 Thumbs.db
 .vscode/
 .idea/
+
+# Stray file from a mistyped command (from the data-processing branch)
+--models
