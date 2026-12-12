@@ -322,7 +322,8 @@ def next_click(pred, truth):
 # The loop
 # --------------------------------------------------------------------------
 def click_loop(predictor, stem, truth, box=None, max_clicks=MAX_CLICKS,
-               threshold=THRESHOLD, mask_size="model", feed_mask=True):
+               threshold=THRESHOLD, mask_size="model", feed_mask=True,
+               keep_masks=False):
     """
     Simulate an expert clicking until the prediction is good enough.
 
@@ -334,6 +335,11 @@ def click_loop(predictor, stem, truth, box=None, max_clicks=MAX_CLICKS,
                 it by clicking.
     feed_mask   pass the previous step's logits back to the model, which is
                 how SAM is designed to be used interactively
+    keep_masks  keep each step's predicted mask in the history. Only
+                `render` needs them, and they are expensive to hold: a
+                work-frame mask is 768 KB, so twenty steps across 3,351
+                lesions is 49 GB. Off by default; the caller turns it on
+                for the handful of lesions it intends to draw.
 
     Returns a list of one dict per step:
         clicks, iou, dice, score, point, label
@@ -380,7 +386,7 @@ def click_loop(predictor, stem, truth, box=None, max_clicks=MAX_CLICKS,
                         "score": float(scores[0]),
                         "point": points[-1],
                         "label": labels[-1],
-                        "mask": pred})
+                        "mask": pred if keep_masks else None})
 
         if history[-1]["iou"] >= threshold:
             break
@@ -479,8 +485,15 @@ def render(stem, history, truth, path, max_panels=6):
 
 # --------------------------------------------------------------------------
 def run(predictor, lesions, mask_size, threshold, max_clicks, feed_mask,
-        box_first, verbose=True):
-    """Run the loop over a list of lesions and summarise."""
+        box_first, verbose=True, keep_masks_for=0):
+    """
+    Run the loop over a list of lesions and summarise.
+
+    `keep_masks_for` is how many of the first lesions keep their predicted
+    masks, for `render` to draw. Every other lesion drops them as soon as
+    its scores are computed, because holding all of them needs tens of
+    gigabytes and the scores are all the table needs.
+    """
     rows = []
     for i, lesion in enumerate(lesions, 1):
         stem = lesion["stem"]
@@ -501,7 +514,8 @@ def run(predictor, lesions, mask_size, threshold, max_clicks, feed_mask,
             predictor, stem, truth,
             box=lesion["bbox"] if box_first else None,
             max_clicks=max_clicks, threshold=threshold,
-            mask_size=mask_size, feed_mask=feed_mask)
+            mask_size=mask_size, feed_mask=feed_mask,
+            keep_masks=len(rows) < keep_masks_for)
         if not history:
             continue
 
@@ -652,7 +666,8 @@ def _run_one(model_key, lesions, args):
         return
 
     rows = run(predictor, lesions, args.mask_size, args.threshold,
-               args.max_clicks, not args.no_feed_mask, args.box_first)
+               args.max_clicks, not args.no_feed_mask, args.box_first,
+               keep_masks_for=3 if args.render else 0)
     summarise(rows, args.threshold, args.max_clicks, model_key)
     if rows and not args.no_save:
         save_rows(OUT_DIR, model_key, rows)
