@@ -97,6 +97,12 @@ def rasterise(seg, height, width, frame="original"):
     frame="original"
         a (height, width) mask in the photograph's own pixels.
 
+    frame="work"
+        a mask at SAM's own working resolution: longest side 1024, aspect
+        ratio kept, no padding. The polygon is simply scaled by
+        resized / original. This is the frame Student 1's masks arrive in,
+        and the frame to score in.
+
     frame="model"
         a 256x256 mask in the frame the decoder outputs. SAM resizes the
         longest side to 1024, pads the short side to make a 1024 square,
@@ -111,13 +117,18 @@ def rasterise(seg, height, width, frame="original"):
 
     if frame == "original":
         out_h, out_w = height, width
+    elif frame == "work":
+        out_h, out_w = preprocess_shape(height, width)
+        xs = xs * out_w / width
+        ys = ys * out_h / height
     elif frame == "model":
         new_h, new_w = preprocess_shape(height, width)
         xs = xs * new_w / (4.0 * width)
         ys = ys * new_h / (4.0 * height)
         out_h = out_w = 256
     else:
-        raise ValueError("frame must be 'original' or 'model', got %r" % frame)
+        raise ValueError("frame must be 'original', 'work' or 'model', "
+                         "got %r" % frame)
 
     canvas = Image.new("1", (out_w, out_h), 0)
     if len(xs) >= 3:
@@ -236,6 +247,29 @@ def model_frame_to_original(point, height, width):
     return x * 4.0 * width / new_w, y * 4.0 * height / new_h
 
 
+def frame_to_original(point, height, width, frame):
+    """
+    Map a point from any mask frame back to original image pixels.
+
+    Generalises `model_frame_to_original` to the three frames `rasterise`
+    and `predict` share. Each case inverts that frame's forward scaling:
+
+        "original"  nothing to undo
+        "work"      forward was  x * new_w / width        -> divide back
+        "model"     forward was  x * new_w / (4 * width)  -> divide back
+    """
+    if frame == "original":
+        return float(point[0]), float(point[1])
+    new_h, new_w = preprocess_shape(height, width)
+    x, y = point
+    if frame == "work":
+        return x * width / new_w, y * height / new_h
+    if frame == "model":
+        return x * 4.0 * width / new_w, y * 4.0 * height / new_h
+    raise ValueError("frame must be 'original', 'work' or 'model', got %r"
+                     % frame)
+
+
 def first_click(truth):
     """The simulated expert's opening click: deepest point of the lesion."""
     component, _ = _largest_component(truth)
@@ -304,9 +338,7 @@ def click_loop(predictor, stem, truth, box=None, max_clicks=MAX_CLICKS,
 
     def to_original(pt):
         """Clicks are picked in the mask's frame; prompts want originals."""
-        if mask_size == "model":
-            return model_frame_to_original(pt, height, width)
-        return (float(pt[0]), float(pt[1]))
+        return frame_to_original(pt, height, width, mask_size)
 
     point, label = opening
     points, labels = [point], [label]
@@ -447,8 +479,7 @@ def run(predictor, lesions, mask_size, threshold, max_clicks, feed_mask,
 
         _, (height, width) = predictor.load(stem)
         truth = rasterise(lesion["segmentation"], height, width,
-                          frame="original" if mask_size == "original"
-                          else "model")
+                          frame=mask_size)
         if not truth.any():
             if verbose:
                 print("  %-14s SKIP - polygon rasterises to nothing" % stem)
@@ -510,7 +541,12 @@ def main():
     p.add_argument("--threshold", type=float, default=THRESHOLD)
     p.add_argument("--max-clicks", type=int, default=MAX_CLICKS)
     p.add_argument("--mask-size", default="model",
-                   choices=["model", "original"])
+                   choices=["model", "work", "original"],
+                   help="frame for the loop and its ground truth. 'model' "
+                        "(256x256) is the default because the click loop "
+                        "runs connectedComponents and distanceTransform on "
+                        "every step, and 'work' has 12x the pixels. Use "
+                        "'work' when scoring against Student 1's masks.")
     p.add_argument("--box-first", action="store_true",
                    help="start from the box prompt, then refine by clicking")
     p.add_argument("--no-feed-mask", action="store_true",
@@ -553,8 +589,7 @@ def main():
             truth = rasterise(
                 next(l["segmentation"] for l in lesions
                      if l["ann_id"] == r["ann_id"]),
-                height, width,
-                frame="original" if args.mask_size == "original" else "model")
+                height, width, frame=args.mask_size)
             out = render(r["stem"], r["history"], truth,
                          OUT_DIR / ("%s_clicks.jpg" % r["stem"]))
             print("Wrote %s" % out)

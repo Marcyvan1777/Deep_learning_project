@@ -236,11 +236,22 @@ class CachedPredictor:
         and one GPU call instead of ten of each.
 
         `mask_size` controls the returned resolution:
+            "work"      SAM's own working resolution: longest side 1024,
+                        aspect ratio kept, padding removed. For a
+                        4608x3456 photograph that is 768x1024. This is the
+                        frame to score in: Student 1 rasterises his masks
+                        on exactly this grid, so neither side is resampled,
+                        and 1024 is the finest resolution at which the
+                        encoder holds any information anyway.
             "original"  full photograph size, e.g. 3456x4608. Costs about
-                        0.07 s per mask in upsampling alone.
-            "model"     the raw 256x256 the decoder produces. Far cheaper.
-                        Valid only if ground truth is compared at the same
-                        scale - agree this with Student 1 before using it.
+                        0.07 s per mask in upsampling alone - three times
+                        the decoder - and every one of those pixels is
+                        interpolated, not measured. Figures only.
+            "model"     the raw 256x256 the decoder produces, still padded
+                        to a square. Cheapest; used by the click loop.
+
+        Ground truth must be built in the same frame, or the shapes will
+        not match. `clicks.rasterise` takes the same three names.
 
         Click prompts
         -------------
@@ -268,6 +279,11 @@ class CachedPredictor:
         """
         if boxes_xywh is None and points_xy is None:
             raise ValueError("give boxes_xywh, points_xy, or both")
+        if mask_size not in ("work", "original", "model"):
+            # Caught here rather than silently falling through to full
+            # resolution, which would be a wrong answer at 20x the cost.
+            raise ValueError("mask_size must be 'work', 'original' or "
+                             "'model', got %r" % mask_size)
         if boxes_xywh is not None and points_xy is not None                 and len(boxes_xywh) != 1:
             raise ValueError("clicks can accompany only a single box, got %d"
                              % len(boxes_xywh))
@@ -315,10 +331,15 @@ class CachedPredictor:
             raw = out.pred_masks[0, :, 0].cpu().numpy()
             masks = [raw[i] > 0.0 for i in range(n_prompts)]
         elif return_masks:
-            original = torch.tensor([[height, width]])
+            # post_process_masks upsamples the 256 to a 1024 square, crops
+            # the padding away using `reshaped`, then resizes to its third
+            # argument. Passing `reshaped` as that target makes it stop at
+            # the working resolution instead of going on to full size.
             reshaped = torch.tensor([list(preprocess_shape(height, width))])
+            target = (reshaped if mask_size == "work"
+                      else torch.tensor([[height, width]]))
             processed = self.processor.image_processor.post_process_masks(
-                out.pred_masks.cpu(), original, reshaped)
+                out.pred_masks.cpu(), target, reshaped)
             # processed[0] has shape (n_prompts, n_masks, H, W)
             masks = [processed[0][i, 0].numpy().astype(bool)
                      for i in range(n_prompts)]

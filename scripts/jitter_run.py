@@ -46,7 +46,7 @@ Usage
 -----
     python scripts/jitter_run.py --model sam --n 20
     python scripts/jitter_run.py --model both --n 200 --draws 10
-    python scripts/jitter_run.py --model sam --mask-size model   # 4x faster
+    python scripts/jitter_run.py --model sam --mask-size original  # figures
 """
 
 import argparse
@@ -142,8 +142,7 @@ def run_model(model_key, lesions, levels, draws, mask_size, batch,
 
         # STAND-IN: Student 1's masks replace this call.
         truth = rasterise(lesion["segmentation"], height, width,
-                          frame="original" if mask_size == "original"
-                          else "model")
+                          frame=mask_size)
         if not truth.any():
             skipped += 1
             if verbose:
@@ -283,11 +282,11 @@ def main():
                     help="perturbations per non-zero level")
     ap.add_argument("--levels", type=float, nargs="+", default=list(LEVELS),
                     help="jitter fractions; the agreed set is 0 0.10 0.20")
-    ap.add_argument("--mask-size", choices=["original", "model"],
-                    default="original",
-                    help="'model' is the 256x256 decoder output: ~4x faster, "
-                         "but ground truth must be scored at the same scale, "
-                         "so agree it with Student 1 first")
+    ap.add_argument("--mask-size", choices=["work", "original", "model"],
+                    default="work",
+                    help="frame for scoring. 'work' is SAM's own resolution "
+                         "(longest side 1024), the grid Student 1's masks "
+                         "are already on, so neither side is resampled")
     ap.add_argument("--batch", type=int, default=8,
                     help="boxes per decoder call; caps peak memory")
     ap.add_argument("--seed", type=int, default=0,
