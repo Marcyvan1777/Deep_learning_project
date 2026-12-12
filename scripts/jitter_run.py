@@ -263,8 +263,10 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", choices=["sam", "medsam", "both"],
                     default="sam")
-    ap.add_argument("--n", type=int, default=20,
-                    help="lesions to run; omit for all 3,358")
+    ap.add_argument("--n", type=int, default=None,
+                    help="lesions to run. Omitted means every lesion in "
+                         "Student 1's list, which is what a real run wants; "
+                         "a number is for smoke tests")
     ap.add_argument("--draws", type=int, default=10,
                     help="perturbations per non-zero level")
     ap.add_argument("--levels", type=float, nargs="+", default=list(LEVELS),
