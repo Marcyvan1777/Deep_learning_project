@@ -74,7 +74,19 @@ CACHE_ROOT = PROJECT / "cache" / "embeddings"
 
 MODEL_IDS = {
     "sam": "facebook/sam-vit-base",
-    "medsam": "wanglab/medsam-vit-base",
+    # The published MedSAM (Nature Communications 2024), which trains the
+    # image encoder and the mask decoder and freezes the prompt encoder.
+    # Established by comparing all 315 tensors against SAM's:
+    #
+    #                      identical to SAM      max abs diff
+    #   vision_encoder          0/177               5.432
+    #   mask_decoder            6/120               5.161
+    #   prompt_encoder         17/17                0.000
+    #
+    # Not wanglab/medsam-vit-base, which is MedSAM v1 (arXiv:2304.12306v1):
+    # there vision_encoder is 177/177 identical to SAM, so only the decoder
+    # was ever fine-tuned, and its embeddings are SAM's embeddings exactly.
+    "medsam": "flaviagiammarino/medsam-vit-base",
 }
 
 TARGET = 1024  # SAM resizes the longest side to this

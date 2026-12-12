@@ -281,9 +281,9 @@ def main():
     print("SAM, reference line...")
     sam = run(MODEL_IDS["sam"], lesions, ["imagenet_pad"], args.device)
 
-    report("MedSAM  (wanglab/medsam-vit-base)", med)
+    report("MedSAM  (%s)" % MODEL_IDS["medsam"], med)
     paired_report(med)
-    report("SAM     (facebook/sam-vit-base)", sam)
+    report("SAM     (%s)" % MODEL_IDS["sam"], sam)
 
     out = PROJECT / "outputs" / "norm_check" / "per_lesion_dice.csv"
     save_rows(out, "medsam", lesions, med)
