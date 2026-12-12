@@ -30,17 +30,16 @@ truth) is recorded too. If it falls as jitter rises, the model knows it is
 degrading; if it stays confident while Dice drops, it does not. That
 contrast is a finding in its own right.
 
-STAND-INS - replace when Student 1 delivers
--------------------------------------------
-Two things here are temporary. Both are marked `STAND-IN` in the code:
+Ground truth and metrics
+------------------------
+Both come from Student 1. Masks are read from his files through
+`groundtruth.load_mask`, and Dice and IoU are his `oralseg.metrics`, so
+the project has one implementation of each rather than two that can
+disagree. The lesion list, the patient id and the train/test split are
+his too.
 
-  1. ground truth comes from `rasterise()`, which redraws the polygon
-     locally. Student 1 owns polygon -> mask; swap in a file read.
-  2. Dice and IoU come from `clicks.py`, where they exist as the click
-     loop's stopping rule. Reported numbers must come from Student 1's
-     `metrics.py` so the project has ONE implementation of Dice.
-
-Until both land, treat every number this script prints as provisional.
+The split is recorded per row rather than filtered, so the GPU work is
+done once and either subset can be reported without re-running it.
 
 Usage
 -----
@@ -59,8 +58,9 @@ import numpy as np
 PROJECT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT / "src"))
 
-from clicks import dice, iou, load_lesions, rasterise      # noqa: E402  STAND-IN
+import groundtruth as gt                                  # noqa: E402
 from embeddings import MODEL_IDS, CachedPredictor          # noqa: E402
+from oralseg.metrics import dice, iou                      # noqa: E402
 from prompts import jitter_box, jitter_series, to_xyxy     # noqa: E402
 
 OUT_DIR = PROJECT / "outputs" / "jitter"
@@ -70,18 +70,6 @@ LEVELS = (0.0, 0.10, 0.20)
 # --------------------------------------------------------------------------
 # Helpers
 # --------------------------------------------------------------------------
-def patient_of(stem):
-    """
-    Patient id from an image name.
-
-    Takes the FIRST TWO dash-segments, never the last one off the end:
-    254 of the 3,000 names have four segments (C-10-12-5) and stripping
-    the final segment invents 178 patients that do not exist. Verified
-    against Patientwise_Data.csv: this rule reproduces all 714 exactly.
-    """
-    return "-".join(stem.split("-")[:2])
-
-
 def box_iou(a, b):
     """Overlap of two boxes, to record how perturbed each draw really was."""
     ax0, ay0, ax1, ay1 = to_xyxy(a)
@@ -140,13 +128,12 @@ def run_model(model_key, lesions, levels, draws, mask_size, batch,
         # is opened anywhere in this script.
         _, (height, width) = predictor.load(stem)
 
-        # STAND-IN: Student 1's masks replace this call.
-        truth = rasterise(lesion["segmentation"], height, width,
-                          frame=mask_size)
+        truth = gt.load_mask(stem, lesion["ann_id"], frame=mask_size,
+                             size=(height, width))
         if not truth.any():
             skipped += 1
             if verbose:
-                print("  %-14s SKIP - polygon rasterises to nothing" % stem)
+                print("  %-14s SKIP - empty ground-truth mask" % stem)
             continue
 
         # jitter_box wants (width, height); predictor.load gives (H, W).
@@ -168,13 +155,13 @@ def run_model(model_key, lesions, levels, draws, mask_size, batch,
                     "model": model_key,
                     "stem": stem,
                     "ann_id": lesion["ann_id"],
-                    "patient": patient_of(stem),
-                    "category": lesion["category"],
-                    "diagnosis": lesion["diagnosis"],
+                    "patient": lesion["patient"],
+                    "split": lesion["split"],
+                    "category": lesion["class4"],
+                    "diagnosis": lesion["diagnosis_group"],
                     "level": level,
                     "draw": draw,
                     "box_iou": box_iou(jb, lesion["bbox"]),
-                    # STAND-IN: metrics.py replaces these two.
                     "dice": dice(mask, truth),
                     "iou": iou(mask, truth),
                     "score": float(score),
@@ -184,7 +171,7 @@ def run_model(model_key, lesions, levels, draws, mask_size, batch,
             at = {lv: [r["dice"] for r in rows[-len(prompts):]
                        if r["level"] == lv] for lv in levels}
             print("  [%4d/%4d] %-14s %-8s " % (i, len(lesions), stem,
-                                               lesion["category"])
+                                               lesion["class4"])
                   + "  ".join("%3.0f%% %.3f" % (lv * 100, np.mean(at[lv]))
                               for lv in levels if at[lv]))
 
@@ -260,8 +247,8 @@ def save_rows(path, rows):
     if not rows:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    cols = ["model", "stem", "ann_id", "patient", "category", "diagnosis",
-            "level", "draw", "box_iou", "dice", "iou", "score"]
+    cols = ["model", "stem", "ann_id", "patient", "split", "category",
+            "diagnosis", "level", "draw", "box_iou", "dice", "iou", "score"]
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=cols)
         w.writeheader()
@@ -292,14 +279,20 @@ def main():
     ap.add_argument("--seed", type=int, default=0,
                     help="lesion selection seed (not the jitter seed, which "
                          "is derived per lesion)")
+    ap.add_argument("--split", default=None, choices=["train", "test"],
+                    help="restrict to one side of Student 1's patient-level "
+                         "split. Left off by default: every row carries the "
+                         "split, so it can be applied at analysis time "
+                         "without re-running the GPU work")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
-    lesions = load_lesions(limit=args.n, seed=args.seed)
+    lesions = gt.load_lesions(limit=args.n, split=args.split,
+                              seed=args.seed)
     levels = [round(l, 4) for l in args.levels]
     keys = ["sam", "medsam"] if args.model == "both" else [args.model]
 
-    print("jitter experiment  -  PROVISIONAL (stand-in masks and metrics)")
+    print("jitter experiment")
     print("  lesions %d   levels %s   draws %d   frame %s"
           % (len(lesions), levels, args.draws, args.mask_size))
 

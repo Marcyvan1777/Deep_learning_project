@@ -176,6 +176,40 @@ def load_instances(limit=None, split=None, include_excluded=False, seed=0):
     return out[:limit] if limit is not None else out
 
 
+def load_lesions(limit=None, split=None, include_excluded=False, seed=0):
+    """
+    Student 1's lesion list with the box prompt attached.
+
+    His instances file says WHICH lesions to score and carries the
+    patient, split and class. It does not carry a box, because a box is
+    not his deliverable: Role 2's prompt is the `bbox` field from the
+    annotation JSON, in the photograph's own pixels, which is the frame
+    `predict` rescales from. So the two are joined on the annotation id.
+
+    Lesions whose annotation id is missing from the JSON are dropped and
+    counted, rather than silently skipped.
+    """
+    import json
+
+    with open(PROJECT / "Annotation(2).json", encoding="utf-8") as f:
+        data = json.load(f)
+    boxes = {str(a["id"]): a["bbox"] for a in data["annotations"]}
+
+    rows = load_instances(split=split, include_excluded=include_excluded,
+                          seed=seed)
+    out, missing = [], 0
+    for r in rows:
+        box = boxes.get(str(r["ann_id"]))
+        if box is None:
+            missing += 1
+            continue
+        out.append(dict(r, bbox=box))
+    if missing:
+        print("warning: %d lesions had no bbox in the annotation file"
+              % missing)
+    return out[:limit] if limit is not None else out
+
+
 def _check():
     """Confirm the masks on disk line up with the frames predict returns."""
     from embeddings import CachedPredictor, MODEL_IDS

@@ -137,6 +137,18 @@ def rasterise(seg, height, width, frame="original"):
     return np.array(canvas, dtype=bool)
 
 
+def _gt():
+    """
+    Student 1's ground truth, imported late.
+
+    Deferred rather than imported at the top so that this module still
+    loads, and `rasterise` below still works, on a machine where
+    data/processed has not been generated yet.
+    """
+    import groundtruth
+    return groundtruth
+
+
 def load_lesions(limit=None, stem=None, seed=0):
     """
     Lesion annotations joined to their image name and clinical label.
@@ -478,8 +490,8 @@ def run(predictor, lesions, mask_size, threshold, max_clicks, feed_mask,
             continue
 
         _, (height, width) = predictor.load(stem)
-        truth = rasterise(lesion["segmentation"], height, width,
-                          frame=mask_size)
+        truth = _gt().load_mask(stem, lesion["ann_id"], frame=mask_size,
+                                size=(height, width))
         if not truth.any():
             if verbose:
                 print("  %-14s SKIP - polygon rasterises to nothing" % stem)
@@ -496,8 +508,10 @@ def run(predictor, lesions, mask_size, threshold, max_clicks, feed_mask,
         n = noc(history, threshold, max_clicks)
         reached = history[-1]["iou"] >= threshold
         rows.append({"stem": stem, "ann_id": lesion["ann_id"],
-                     "category": lesion["category"],
-                     "diagnosis": lesion["diagnosis"],
+                     "patient": lesion.get("patient", ""),
+                     "split": lesion.get("split", ""),
+                     "category": lesion["class4"],
+                     "diagnosis": lesion["diagnosis_group"],
                      "noc": n, "reached": reached,
                      "iou_1": history[0]["iou"],
                      "iou_final": history[-1]["iou"],
@@ -506,7 +520,7 @@ def run(predictor, lesions, mask_size, threshold, max_clicks, feed_mask,
         if verbose:
             print("  [%3d/%3d] %-14s %-8s IoU 1 click %.3f -> %.3f  "
                   "NoC %2d %s"
-                  % (i, len(lesions), stem, lesion["category"],
+                  % (i, len(lesions), stem, lesion["class4"],
                      history[0]["iou"], history[-1]["iou"], n,
                      "" if reached else "(never reached)"))
     return rows
@@ -557,7 +571,9 @@ def main():
                    help="compare with and without previous-mask feedback")
     args = p.parse_args()
 
-    lesions = load_lesions(limit=args.n, stem=args.stem, seed=args.seed)
+    lesions = _gt().load_lesions(limit=args.n, seed=args.seed)
+    if args.stem:
+        lesions = [l for l in lesions if l["stem"] == args.stem]
     if not lesions:
         sys.exit("No lesion annotations matched.")
 
@@ -586,10 +602,9 @@ def main():
     if args.render and rows:
         for r in rows[:3]:
             _, (height, width) = predictor.load(r["stem"])
-            truth = rasterise(
-                next(l["segmentation"] for l in lesions
-                     if l["ann_id"] == r["ann_id"]),
-                height, width, frame=args.mask_size)
+            truth = _gt().load_mask(r["stem"], r["ann_id"],
+                                    frame=args.mask_size,
+                                    size=(height, width))
             out = render(r["stem"], r["history"], truth,
                          OUT_DIR / ("%s_clicks.jpg" % r["stem"]))
             print("Wrote %s" % out)
