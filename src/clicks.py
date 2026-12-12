@@ -544,12 +544,60 @@ def summarise(rows, threshold, max_clicks, label=""):
              100 * reached.mean()))
 
 
+def save_rows(out_dir, model_key, rows):
+    """
+    Two files, because two different things get read off this experiment.
+
+    per_lesion.csv   one row per lesion: NoC, whether it converged, and
+                     the first and final scores. This is the NoC@80 table.
+    per_click.csv    one row per (lesion, click): the whole trajectory, so
+                     the Dice-against-clicks curve can be drawn without a
+                     GPU, and so Student 3 can use the per-step scores.
+
+    `reached` is kept beside `noc` deliberately. A lesion that never
+    converges is recorded as max_clicks, so the mean NoC is censored and
+    means nothing on its own - the failure rate has to be quoted with it.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    keys = ["stem", "ann_id", "patient", "split", "category", "diagnosis",
+            "noc", "reached", "iou_1", "iou_final", "dice_final"]
+
+    lesion_path = out_dir / "per_lesion.csv"
+    new = not lesion_path.exists()
+    with open(lesion_path, "a", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        if new:
+            w.writerow(["model"] + keys)
+        for r in rows:
+            w.writerow([model_key] + [r[k] for k in keys])
+
+    click_path = out_dir / "per_click.csv"
+    new = not click_path.exists()
+    with open(click_path, "a", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        if new:
+            w.writerow(["model", "stem", "ann_id", "split", "category",
+                        "clicks", "label", "iou", "dice", "score"])
+        for r in rows:
+            for h in r["history"]:
+                w.writerow([model_key, r["stem"], r["ann_id"], r["split"],
+                            r["category"], h["clicks"], h["label"],
+                            "%.6f" % h["iou"], "%.6f" % h["dice"],
+                            "%.6f" % h["score"]])
+    print("\nwrote %s and %s  (%d lesions)"
+          % (lesion_path.name, click_path.name, len(rows)))
+
+
 def main():
     p = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--model", default="sam", choices=list(MODEL_IDS))
-    p.add_argument("--n", type=int, default=5, help="how many lesions")
+    p.add_argument("--model", default="sam",
+                   choices=list(MODEL_IDS) + ["both"])
+    p.add_argument("--n", type=int, default=None,
+                   help="lesions to run. Omitted means all of them, which "
+                        "is what a real run wants; a number is for smoke "
+                        "tests")
     p.add_argument("--stem", default=None, help="one specific image")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--threshold", type=float, default=THRESHOLD)
@@ -569,6 +617,8 @@ def main():
                    help="write a per-click image strip")
     p.add_argument("--ablate", action="store_true",
                    help="compare with and without previous-mask feedback")
+    p.add_argument("--no-save", action="store_true",
+                   help="print only, write no CSV")
     args = p.parse_args()
 
     lesions = _gt().load_lesions(limit=args.n, seed=args.seed)
@@ -577,8 +627,14 @@ def main():
     if not lesions:
         sys.exit("No lesion annotations matched.")
 
-    predictor = CachedPredictor(MODEL_IDS[args.model])
-    print("model     : %s" % MODEL_IDS[args.model])
+    keys = list(MODEL_IDS) if args.model == "both" else [args.model]
+    for model_key in keys:
+        _run_one(model_key, lesions, args)
+
+
+def _run_one(model_key, lesions, args):
+    predictor = CachedPredictor(MODEL_IDS[model_key])
+    print("\nmodel     : %s" % MODEL_IDS[model_key])
     print("device    : %s" % predictor.device)
     print("frame     : %s" % args.mask_size)
     print("prompt    : %s" % ("box, then clicks" if args.box_first
@@ -597,7 +653,9 @@ def main():
 
     rows = run(predictor, lesions, args.mask_size, args.threshold,
                args.max_clicks, not args.no_feed_mask, args.box_first)
-    summarise(rows, args.threshold, args.max_clicks)
+    summarise(rows, args.threshold, args.max_clicks, model_key)
+    if rows and not args.no_save:
+        save_rows(OUT_DIR, model_key, rows)
 
     if args.render and rows:
         for r in rows[:3]:
