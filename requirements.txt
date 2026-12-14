@@ -15,4 +15,9 @@ transformers>=4.40      # SamModel; SAM and MedSAM weights download from Hugging
 # notebook
 ipykernel>=6.0
 ipywidgets>=8.0         # progress bars in SAM.ipynb (tqdm.auto)
-# optional: pycocotools (only if an annotation file uses RLE instead of polygons), gradio (demo stretch goal)
+# Stretch goal 2, the demo (scripts/demo_app.py):
+#   gradio 6 requires huggingface-hub>=1.16, which transformers 4.x refuses
+#   (<1.0) AT IMPORT TIME. Installing it breaks every script in this repo.
+#   Pin to 5.x, which accepts the hub version transformers wants.
+gradio>=5.0,<6
+# optional: pycocotools, only if an annotation file uses RLE instead of polygons
