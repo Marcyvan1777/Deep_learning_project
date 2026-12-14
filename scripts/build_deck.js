@@ -287,10 +287,10 @@ const tblCell = (t, o) => ({ text: t, options: Object.assign({ fontSize: 12,
   panel(s, MX, 5.28, CW, 1.12, "FFFFFF");
   txt(s, { text: [
     { text: "How we score.  ", options: { bold: true, color: C.accent4 } },
-    { text: "Every figure in this deck is a Dice or an IoU, computed by Part 1's metrics module. Two boundary metrics, HD95 and NSD, are implemented there as well, with a tolerance of 1% of the image diagonal \u2014 they are not reported here.", options: { color: C.dk1 } },
+    { text: "Every figure in this deck is a Dice or an IoU, computed by Part 1's metrics module. It also computes two boundary metrics, HD95 and NSD at a tolerance of 1% of the image diagonal; those are in appendix A8, because Dice cannot see how far a boundary wanders.", options: { color: C.dk1 } },
   ], opt: { x: MX + 0.34, y: 5.28, w: CW - 0.68, h: 1.12, fontSize: 13.5,
     lineSpacingMultiple: 1.18, valign: "middle" } });
-  s.addNotes("The classes: OPMD dominates with 2,032, normal variation 1,186, and only 131 cancers - so anything we say about cancer rests on 131 lesions.\nThree traps. EXIF: phones store orientation in metadata, and about 5% of photographs stop matching their annotation if you ignore it, silently. The split is by patient, 500 against 214, so no patient appears on both sides. And quality control removed 9 lesions of 3,358.\nOn scoring: everything you will see is Dice or IoU. Two boundary metrics are implemented but we do not report them.\n[Speaker 1: if you run HD95 and NSD before the defence, this last line changes.]");
+  s.addNotes("The classes: OPMD dominates with 2,032, normal variation 1,186, and only 131 cancers - so anything we say about cancer rests on 131 lesions.\nThree traps. EXIF: phones store orientation in metadata, and about 5% of photographs stop matching their annotation if you ignore it, silently. The split is by patient, 500 against 214, so no patient appears on both sides. And quality control removed 9 lesions of 3,358.\nOn scoring: everything you will see is Dice or IoU. The same module computes HD95 and NSD, and appendix A8 has them - they matter because two masks can share a Dice of 0.80 while one tracks the edge and the other bulges a centimetre past it.");
 }
 
 /* =============================================================== SLIDE 8 */
@@ -670,6 +670,7 @@ const tblCell = (t, o) => ({ text: t, options: Object.assign({ fontSize: 12,
    ["A5", "Which uncertainty score, at both thresholds"],
    ["A6", "References and checkpoint provenance"],
    ["A7", "How the decoder was trained, and what it cost"],
+   ["A8", "Boundary accuracy, which Dice cannot see"],
   ].forEach(([n, t], i) => {
     const y = 2.76 + i * 0.62;
     txt(s, { text: n, opt: { x: MX, y, w: 0.7, h: 0.42, fontSize: 15,
@@ -843,6 +844,43 @@ const tblCell = (t, o) => ({ text: t, options: Object.assign({ fontSize: 12,
     opt: { x: MX + half + 0.7, y: 4.66, w: half - 0.6, h: 1.4, fontSize: 12, color: C.dk2,
       lineSpacingMultiple: 1.16, valign: "top" } });
   s.addNotes("Appendix A7. Not presented.\nIf asked whether the test split leaked: the split is Student 1's, by patient. No patient appears in both halves, the validation patients are carved out of the training half, and the test split is read exactly once, after the epoch has been chosen.\nIf asked why not more epochs: held-out Dice is flat after epoch 1 while training loss keeps falling. More epochs would memorise, not generalise.");
+}
+
+/* ================================================================ A8 */
+{
+  const s = newSlide("CONTENT", "APPENDIX A8", "Boundary accuracy, which Dice cannot see",
+    "scripts/boundary_run.py, zero-shot box prompt, the 1,019 test lesions, work frame. HD95 is the 95th percentile of the distance between the two boundaries, in pixels at longest side 1024. NSD is the fraction of boundary within 1% of the image diagonal, about 13 px.");
+  const rows = [
+    [tblHead("MODEL"), tblHead("DICE"), tblHead("IoU"), tblHead("HD95 MEAN"),
+      tblHead("HD95 MEDIAN"), tblHead("NSD")],
+    [tblCell("SAM", { bold: true }), tblCell("0.7090"), tblCell("0.5896"),
+      tblCell("49.0 px"), tblCell("36.1 px"), tblCell("0.6848")],
+    [tblCell("MedSAM", { bold: true }), tblCell("0.7906"), tblCell("0.6699"),
+      tblCell("41.3 px"), tblCell("28.3 px"), tblCell("0.7172")],
+  ];
+  s.addTable(rows, { x: MX, y: BODY_Y, w: CW, colW: [2.4, 1.9, 1.9, 2.0, 2.1, CW - 10.3],
+    rowH: 0.46, border: { type: "solid", color: RULE, pt: 1 },
+    fill: { color: "FFFFFF" }, autoPage: false });
+
+  const half = (CW - 0.4) / 2;
+  panel(s, MX, 3.46, half, 1.86, C.lt2);
+  txt(s, { text: "Why it matters   Take only the lesions scoring between 0.78 and 0.82 Dice \u2014 by overlap, the same mask. Their HD95 runs from 4 px to 217 px for SAM, median 29. Dice is blind to the difference between a boundary that tracks the edge and one that bulges a centimetre past it, and the second is the one an annotator has to redraw.",
+    opt: { x: MX + 0.3, y: 3.62, w: half - 0.6, h: 1.54, fontSize: 12, color: C.dk2,
+      lineSpacingMultiple: 1.16, valign: "top" } });
+
+  panel(s, MX + half + 0.4, 3.46, half, 1.86, "FFFFFF");
+  txt(s, { text: "The ordering holds   MedSAM is ahead on both boundary metrics, not only on overlap, so the zero-shot gap is not an artefact of the measure. NSD by class puts OPMD last for both \u2014 SAM 0.634, MedSAM 0.669 \u2014 which is the same class the trained decoder gains most on.",
+    opt: { x: MX + half + 0.7, y: 3.62, w: half - 0.6, h: 1.54, fontSize: 12, color: C.dk2,
+      lineSpacingMultiple: 1.16, valign: "top" } });
+
+  panel(s, MX, 5.52, CW, 0.82, "FFFFFF");
+  txt(s, { text: [
+    { text: "Two of SAM\u2019s 1,019 masks are empty. ", options: { bold: true, color: C.accent4 } },
+    { text: "R-26-03__221 and R-66-01__581, both OPMD: given a box, SAM returns nothing at all. HD95 is undefined there and those two rows are excluded from its mean.",
+      options: { color: C.dk1 } },
+  ], opt: { x: MX + 0.34, y: 5.52, w: CW - 0.68, h: 0.82, fontSize: 13,
+    valign: "middle", lineSpacingMultiple: 1.14 } });
+  s.addNotes("Appendix A8. Not presented.\nThe project abstract promises Dice and boundary-based metrics. These are the boundary ones, on the primary condition: the annotation file's own box, no jitter, the held-out test split.\nThe argument for having them: Dice saturates. Two masks at 0.80 can be a clean edge or a mask bulging well past the lesion, and HD95 separates them - 4 px to 217 px inside a four-hundredth of Dice.\nMedSAM leads on both, so the zero-shot ordering is not an artefact of choosing overlap as the measure.");
 }
 
 /* -------------------------------------------------------------------- go */
