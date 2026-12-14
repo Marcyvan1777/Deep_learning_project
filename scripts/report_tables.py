@@ -30,6 +30,7 @@ as not established, whatever the point estimate looks like.
 
 import argparse
 import csv
+import gzip
 import io
 import sys
 from collections import defaultdict
@@ -69,12 +70,24 @@ def verdict(lo, hi):
 
 
 def read(path, required=True):
-    if not path.exists():
+    """Read a results CSV, falling back to the gzipped copy.
+
+    The plain CSVs are what the experiments write and what git ignores;
+    the .csv.gz beside them is the committed copy, so a fresh clone has
+    the results without re-running the GPU. Prefer the plain file when
+    both exist: it is the one a re-run has just updated.
+    """
+    gz = path.with_suffix(path.suffix + ".gz")
+    if path.exists():
+        opener = lambda: open(path, encoding="utf-8-sig", newline="")
+    elif gz.exists():
+        opener = lambda: gzip.open(gz, "rt", encoding="utf-8-sig", newline="")
+    else:
         if required:
-            sys.exit("Missing %s. Run the experiment that writes it first."
-                     % path)
+            sys.exit("Missing %s (and %s). Run the experiment that writes "
+                     "it first." % (path.name, gz.name))
         return []
-    with open(path, encoding="utf-8-sig", newline="") as f:
+    with opener() as f:
         return list(csv.DictReader(f))
 
 
