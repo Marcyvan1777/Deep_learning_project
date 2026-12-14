@@ -428,7 +428,7 @@ const tblCell = (t, o) => ({ text: t, options: Object.assign({ fontSize: 12,
 
   const RX = MX + 7.38, RW = CW - 7.38;
   panel(s, RX, BODY_Y + 0.04, RW, 2.12, "FFFFFF");
-  txt(s, { text: "Both models improve, and both intervals exclude zero. But the number that matters is what happens between them.\n\nZero-shot, MedSAM leads by 0.082. Once both decoders are trained, SAM leads by 0.007. The gap does not reverse so much as disappear.",
+  txt(s, { text: "Both models improve, and both intervals exclude zero. But the number that matters is what happens between them.\n\nOn these 1,019 test lesions MedSAM leads by 0.082 zero-shot. Once both decoders are trained, SAM leads by 0.007. The gap does not reverse so much as disappear.",
     opt: { x: RX + 0.3, y: BODY_Y + 0.2, w: RW - 0.6, h: 1.7, fontSize: 13.5,
       color: C.dk1, lineSpacingMultiple: 1.2, valign: "top" } });
 
@@ -637,7 +637,7 @@ const tblCell = (t, o) => ({ text: t, options: Object.assign({ fontSize: 12,
   s.addText("Four things to remember", { placeholder: "title" });
   [
     "Yes, as a drafting assistant. Training only the decoder takes 77% of lesions past Dice 0.8, from one box.",
-    "MedSAM\u2019s edge is a head start, not a ceiling: +0.079 untrained, \u22120.007 once both decoders are trained.",
+    "MedSAM\u2019s edge is a head start, not a ceiling: on the test split, +0.082 untrained and \u22120.007 once both decoders are trained.",
     "Shaking the box says which 20% of masks to check first \u2014 about 6 bad ones in 10, with no expert outline needed.",
     "Never alone. The models outline healthy mouths too, so the expert stays responsible for every mask.",
   ].forEach((p, i) => {
@@ -653,7 +653,7 @@ const tblCell = (t, o) => ({ text: t, options: Object.assign({ fontSize: 12,
       lineSpacingMultiple: 1.14, valign: "top" } });
   txt(s, { text: "Thank you \u2014 questions?", opt: { x: MX, y: 6.62, w: CW, h: 0.4,
     fontSize: 15, color: COPPER_LIGHT } });
-  s.addNotes("Four messages.\nOne: yes, as a drafting assistant - and training just the decoder takes 77 per cent of lesions past 0.8 from a single box.\nTwo: MedSAM's edge is a head start, not a ceiling. It leads by 0.079 untrained and trails by 0.007 once both decoders have seen these mouths. For corrective clicks, SAM remains the only option.\nThree: shaking the box tells the expert which fifth to check, and finds about six bad masks in ten with no ground truth.\nFour: never alone. The models outline healthy mouths too.\nAnd the honest reminder: we measured masks, clicks and review share, not minutes saved. Timing real annotators is the next step. Thank you.");
+  s.addNotes("Four messages.\nOne: yes, as a drafting assistant - and training just the decoder takes 77 per cent of lesions past 0.8 from a single box.\nTwo: MedSAM's edge is a head start, not a ceiling. On the held-out test split it leads by 0.082 untrained and trails by 0.007 once both decoders have seen these mouths. The 0.079 on the earlier slides is the same gap measured over all 3,349 lesions - same finding, larger set. For corrective clicks, SAM remains the only option.\nThree: shaking the box tells the expert which fifth to check, and finds about six bad masks in ten with no ground truth.\nFour: never alone. The models outline healthy mouths too.\nAnd the honest reminder: we measured masks, clicks and review share, not minutes saved. Timing real annotators is the next step. Thank you.");
 }
 
 /* ========================================================= APPENDIX OPENER */
