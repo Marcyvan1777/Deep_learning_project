@@ -24,6 +24,7 @@ Every number below is measured against the expert polygons, in the same frame
 | Is correcting it cheap? | **With SAM only.** Median 7 clicks to IoU 0.80, 85% of lesions converge. MedSAM: 4%. |
 | Does it flag its own mistakes? | Partly. The most uncertain fifth holds about 6 bad masks in 10, against 2 at random — with no ground truth needed. |
 | Does it invent lesions? | **Yes.** Both return a confident mask on healthy mouths. This is why the expert stays. |
+| Is the boundary where the lesion is? | HD95 median 28 px for MedSAM, 36 for SAM, at longest side 1024. Among masks sharing a Dice near 0.80, HD95 spans 4 px to 217 px — overlap alone does not tell you how much redrawing is left. |
 
 **The result that frames the rest.** MedSAM leads SAM by 0.082 Dice zero-shot.
 Train only the mask decoder — 4,058,340 parameters, about twelve minutes on one
