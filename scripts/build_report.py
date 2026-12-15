@@ -49,6 +49,15 @@ ul, ol { margin: 0 0 8pt 0; padding-left: 16pt; }
 li { margin-bottom: 3pt; text-align: justify; }
 hr { border: none; border-top: 1px solid #c9c9c9; margin: 16pt 0; }
 strong { color: #000; }
+figure { margin: 12pt 0 14pt 0; break-inside: avoid; page-break-inside: avoid; }
+figure img { width: 100%; height: auto; display: block;
+             border: 1px solid #e3e3e3; }
+figcaption { font-size: 8.8pt; color: #555; margin-top: 4pt;
+             line-height: 1.35; text-align: left; }
+figcaption strong { color: #111; }
+blockquote { margin: 9pt 0; padding: 7pt 11pt; background: #f6f7f8;
+             border-left: 3px solid #D97706; }
+blockquote p { margin: 0; }
 """
 
 
