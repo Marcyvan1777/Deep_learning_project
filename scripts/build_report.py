@@ -27,37 +27,64 @@ CHROME = [
 ]
 
 CSS = """
-@page { size: A4; margin: 2.0cm 2.2cm; }
-body { font-family: "Cambria","Times New Roman",serif; font-size: 10.5pt;
-       line-height: 1.45; color: #1a1a1a; }
-h1 { font-size: 19pt; line-height: 1.25; margin: 0 0 2pt 0; color:#111; }
-h2 { font-size: 13.5pt; margin: 20pt 0 6pt 0; color:#111;
-     border-bottom: 1px solid #c9c9c9; padding-bottom: 3pt; }
-h3 { font-size: 11.5pt; margin: 14pt 0 4pt 0; color:#222; }
-p { margin: 0 0 7pt 0; text-align: justify; }
-table { border-collapse: collapse; width: 100%; margin: 9pt 0 11pt 0;
-        font-size: 9.3pt; break-inside: avoid; page-break-inside: avoid; }
+/* Single-column preprint layout, in the manner of an arXiv article:
+   Times body, booktabs rules (no vertical lines, no fills), captions
+   below figures and above tables. */
+@page { size: A4; margin: 2.4cm 2.5cm; }
+body { font-family: "Nimbus Roman","Times New Roman",Times,serif;
+       font-size: 10.5pt; line-height: 1.42; color: #000; }
+
+.titleblock { text-align: center; margin: 0 0 16pt 0; }
+.titleblock p { text-align: center; }
+.titleblock h1 { font-size: 17.5pt; font-weight: bold; line-height: 1.22;
+                 margin: 0 0 4pt 0; }
+.titleblock .sub { font-size: 12.5pt; margin: 0 0 12pt 0; }
+.titleblock .authors { font-size: 11pt; margin: 0 0 2pt 0; }
+.titleblock .affil { font-size: 9.6pt; font-style: italic; color: #222;
+                     margin: 0 0 1pt 0; }
+.titleblock .meta { font-size: 9.2pt; color: #333; margin: 6pt 0 0 0; }
+.titleblock .meta code { font-size: 8.8pt; }
+
+.abstract { margin: 0 auto 14pt auto; width: 86%; }
+.abstract h3 { text-align: center; font-size: 11pt; font-weight: bold;
+               margin: 0 0 5pt 0; }
+.abstract p { font-size: 9.7pt; line-height: 1.38; text-align: justify;
+              margin: 0 0 5pt 0; }
+
+h2 { font-size: 12.5pt; font-weight: bold; margin: 17pt 0 6pt 0; }
+h3 { font-size: 11pt; font-weight: bold; margin: 12pt 0 4pt 0; }
+h2 + p, h3 + p { margin-top: 0; }
 h2, h3 { break-after: avoid; page-break-after: avoid; }
-th { background: #1F2937; color: #fff; text-align: left; padding: 4pt 6pt;
-     font-family: Calibri, Arial, sans-serif; font-size: 8.6pt;
-     letter-spacing: .3px; font-weight: bold; }
-td { border-bottom: 1px solid #dcdcdc; padding: 3.5pt 6pt; vertical-align: top; }
-tr:nth-child(even) td { background: #f6f7f8; }
-code { font-family: "Courier New", monospace; font-size: 9pt;
-       background: #f0f1f2; padding: 0 2px; }
-ul, ol { margin: 0 0 8pt 0; padding-left: 16pt; }
-li { margin-bottom: 3pt; text-align: justify; }
-hr { border: none; border-top: 1px solid #c9c9c9; margin: 16pt 0; }
-strong { color: #000; }
-figure { margin: 12pt 0 14pt 0; break-inside: avoid; page-break-inside: avoid; }
-figure img { width: 100%; height: auto; display: block;
-             border: 1px solid #e3e3e3; }
-figcaption { font-size: 8.8pt; color: #555; margin-top: 4pt;
-             line-height: 1.35; text-align: left; }
-figcaption strong { color: #111; }
-blockquote { margin: 9pt 0; padding: 7pt 11pt; background: #f6f7f8;
-             border-left: 3px solid #D97706; }
-blockquote p { margin: 0; }
+p { margin: 0 0 6pt 0; text-align: justify; hyphens: auto; }
+
+table { border-collapse: collapse; margin: 3pt auto 11pt auto;
+        font-size: 9pt; break-inside: avoid; page-break-inside: avoid;
+        border-top: 1.1pt solid #000; border-bottom: 1.1pt solid #000; }
+thead th { background: none; color: #000; font-weight: bold;
+           text-align: left; padding: 3.5pt 9pt;
+           border-bottom: 0.6pt solid #000; }
+td { border: none; padding: 2.8pt 9pt; vertical-align: top; }
+.tabcap { font-size: 8.9pt; text-align: center; margin: 11pt 0 0 0; }
+
+figure { margin: 11pt 0 12pt 0; break-inside: avoid;
+         page-break-inside: avoid; text-align: center; }
+figure img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+figcaption { font-size: 8.9pt; color: #000; margin-top: 5pt;
+             line-height: 1.33; text-align: justify; }
+
+code { font-family: "Nimbus Mono PS","Courier New",monospace;
+       font-size: 8.9pt; }
+pre { background: #f4f4f4; padding: 6pt 8pt; font-size: 8.8pt;
+      border-left: 2pt solid #999; overflow-x: hidden; }
+ul, ol { margin: 0 0 7pt 0; padding-left: 15pt; }
+li { margin-bottom: 2.5pt; text-align: justify; }
+hr { border: none; border-top: 0.5pt solid #999; margin: 14pt 0; }
+.url { text-align: left; font-size: 9.2pt; margin: 2pt 0 8pt 0;
+       overflow-wrap: anywhere; }
+a { color: #1a4fa0; text-decoration: none; }
+a:hover { text-decoration: underline; }
+.refs p { font-size: 9.3pt; text-indent: -14pt; padding-left: 14pt;
+          margin: 0 0 3pt 0; text-align: left; }
 """
 
 
